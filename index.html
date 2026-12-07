@@ -457,18 +457,39 @@
         <input type="text" id="musica-titulo" placeholder="Nome da música">
         <input type="text" id="musica-artista" placeholder="Ministro / Banda">
         <select id="musica-tom">
-          <option value="C">Tom: C</option>
-          <option value="C#">Tom: C#</option>
-          <option value="D">Tom: D</option>
-          <option value="Eb">Tom: Eb</option>
-          <option value="E">Tom: E</option>
-          <option value="F">Tom: F</option>
-          <option value="F#">Tom: F#</option>
-          <option value="G">Tom: G</option>
-          <option value="Ab">Tom: Ab</option>
-          <option value="A">Tom: A</option>
-          <option value="Bb">Tom: Bb</option>
-          <option value="B">Tom: B</option>
+          <optgroup label="Tonalidades maiores">
+            <option value="C">Tom: C</option>
+            <option value="C#">Tom: C#</option>
+            <option value="D">Tom: D</option>
+            <option value="Eb">Tom: Eb</option>
+            <option value="E">Tom: E</option>
+            <option value="F">Tom: F</option>
+            <option value="F#">Tom: F#</option>
+            <option value="G">Tom: G</option>
+            <option value="Ab">Tom: Ab</option>
+            <option value="A">Tom: A</option>
+            <option value="Bb">Tom: Bb</option>
+            <option value="B">Tom: B</option>
+          </optgroup>
+          <optgroup label="Tonalidades menores">
+            <option value="Cm">Tom: Cm</option>
+            <option value="C#m">Tom: C#m</option>
+            <option value="Dbm">Tom: Dbm</option>
+            <option value="Dm">Tom: Dm</option>
+            <option value="D#m">Tom: D#m</option>
+            <option value="Ebm">Tom: Ebm</option>
+            <option value="Em">Tom: Em</option>
+            <option value="Fm">Tom: Fm</option>
+            <option value="F#m">Tom: F#m</option>
+            <option value="Gbm">Tom: Gbm</option>
+            <option value="Gm">Tom: Gm</option>
+            <option value="G#m">Tom: G#m</option>
+            <option value="Abm">Tom: Abm</option>
+            <option value="Am">Tom: Am</option>
+            <option value="A#m">Tom: A#m</option>
+            <option value="Bbm">Tom: Bbm</option>
+            <option value="Bm">Tom: Bm</option>
+          </optgroup>
         </select>
         <input type="number" id="musica-bpm" placeholder="BPM (ex: 72)">
         <input type="text" id="musica-categoria" placeholder="Pasta / Categoria (ex: Adoração)">
@@ -751,11 +772,16 @@
   }
 
   function transporNota(nota, semitons) {
-    const limpa = MAP_ENHARMONICO[nota] || nota;
+    // Preserva o indicador de tonalidade menor (m) ao transpor a música.
+    const correspondencia = String(nota).match(/^([A-G](?:#|b)?)(m?)$/);
+    if (!correspondencia) return nota;
+    const raiz = correspondencia[1];
+    const sufixo = correspondencia[2];
+    const limpa = MAP_ENHARMONICO[raiz] || raiz;
     const idx = NOTAS.indexOf(limpa);
     if (idx === -1) return nota;
     const novoIdx = ((idx + semitons) % 12 + 12) % 12;
-    return NOTAS[novoIdx];
+    return NOTAS[novoIdx] + sufixo;
   }
 
   function transporCifraTexto(texto, semitons) {
