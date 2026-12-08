@@ -643,7 +643,7 @@ Como posso ajudar?</div>
       <input id="salvation-ia-pergunta" type="text" placeholder="Ex.: Sugira louvores sobre gratidão..." autocomplete="off" />
       <button class="btn btn-primary" type="submit">Enviar</button>
     </form>
-    <div class="ia-hint">A IA dará prioridade às músicas cadastradas na igreja e poderá sugerir opções externas. A conexão segura com o serviço de IA precisa ser configurada no backend.</div>
+    <div class="ia-hint">A IA dará prioridade às músicas cadastradas na igreja e poderá sugerir opções externas. As respostas usam o Gemini e a proteção Firebase App Check.</div>
   </section>
 </div>
 
@@ -1092,9 +1092,8 @@ Deseja continuar?`);
 
   function importarRepertorio(ev){if(!exigirEdicao())return;const f=ev.target.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{try{const arr=JSON.parse(r.result);if(!Array.isArray(arr))throw Error();const existentes=new Set(estado.musicas.map(m=>m.titulo.toLowerCase()));arr.forEach(m=>{if(m.titulo&&!existentes.has(m.titulo.toLowerCase()))estado.musicas.push({...m,id:Date.now()+Math.random(),categoria:m.categoria||'Importada'});});salvar();alert('Repertório importado.');}catch(e){alert('Arquivo inválido.');}};r.readAsText(f);}
 
-  // Endpoint de backend: não inserir chave privada de IA neste HTML.
-  // Após publicar o backend seguro, informe aqui a URL HTTPS dele.
-  const SALVATION_IA_ENDPOINT = "";
+  // Integração direta e protegida pelo Firebase AI Logic + App Check.
+  // A chave reCAPTCHA Enterprise é uma chave pública de site; não é uma chave secreta da API Gemini.
 
   function abrirSalvationIA() {
     document.getElementById("salvation-ia-modal")?.classList.add("aberto");
@@ -1117,29 +1116,37 @@ Deseja continuar?`);
     const campo = document.getElementById("salvation-ia-pergunta");
     const pergunta = campo.value.trim();
     if (!pergunta) return;
-    adicionarMensagemIA(pergunta, "user");
-    campo.value = "";
-    if (!SALVATION_IA_ENDPOINT) {
-      adicionarMensagemIA("A interface do Salvation IA já está preparada, mas a conexão com o serviço de inteligência artificial ainda não foi ativada. Para funcionar, precisamos publicar um backend seguro e configurar nele a chave da API. Nenhuma chave deve ser colocada neste arquivo HTML.");
+    if (!usuarioAtual) {
+      adicionarMensagemIA("Entre na sua conta para utilizar o Salvation IA.");
       return;
     }
-    const carregando = adicionarMensagemIA("Analisando o repertório da igreja...", "bot");
+    adicionarMensagemIA(pergunta, "user");
+    campo.value = "";
+    if (typeof window.salvationIAEnviar !== "function") {
+      adicionarMensagemIA("O assistente ainda está inicializando. Aguarde alguns segundos e tente novamente.");
+      return;
+    }
+    const carregando = adicionarMensagemIA("Consultando o Gemini e analisando o repertório da igreja...", "bot");
     try {
-      const repertorio = (estado.musicas || []).map(m => ({
-        titulo: m.titulo, artista: m.artista, tom: m.tomOriginal, bpm: m.bpm,
-        categoria: m.categoria, audio: m.audio, video: m.video
+      const repertorio = (estado.musicas || []).slice(0, 120).map(m => ({
+        titulo: m.titulo || "",
+        artista: m.artista || "",
+        tom: m.tomOriginal || m.tom || "",
+        bpm: m.bpm || "",
+        categoria: m.categoria || ""
       }));
-      const resposta = await fetch(SALVATION_IA_ENDPOINT, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ pergunta, repertorio })
-      });
-      if (!resposta.ok) throw new Error(`Serviço indisponível (${resposta.status}).`);
-      const dados = await resposta.json();
-      carregando.textContent = dados.resposta || "Não foi possível obter uma resposta.";
+      const resposta = await window.salvationIAEnviar(pergunta, repertorio);
+      carregando.textContent = resposta || "Não foi possível obter uma resposta.";
     } catch (erro) {
-      carregando.textContent = "Não consegui acessar o assistente agora. Verifique a conexão e a configuração do backend.";
       console.error("Salvation IA:", erro);
+      const codigo = String(erro?.code || "");
+      if (codigo.includes("app-check") || codigo.includes("appCheck")) {
+        carregando.textContent = "A proteção App Check ainda está sendo validada. Aguarde um instante e tente novamente.";
+      } else if (codigo.includes("quota") || codigo.includes("resource-exhausted")) {
+        carregando.textContent = "O limite gratuito de consultas do Gemini foi atingido temporariamente. Tente novamente mais tarde.";
+      } else {
+        carregando.textContent = "Não consegui acessar o Gemini agora. Verifique a conexão e tente novamente.";
+      }
     }
   }
 
@@ -1318,6 +1325,7 @@ const firebaseConfig = {
   appId: "1:764924969088:web:53452b3466e1e78a672665",
   measurementId: "G-ZWYRFDMNGK"
 };
+window.SALVATION_FIREBASE_CONFIG = firebaseConfig;
 
 let db = null, auth = null, usuarioAtual = null, perfilAtual = null;
 const IGREJA_INICIAL_ID = "comunidade-igreja-de-deus-santarem";
@@ -1412,14 +1420,15 @@ async function solicitarIgreja(){
  try{const cred=await auth.createUserWithEmailAndPassword(email,senha);await db.collection('solicitacoesIgreja').doc(cred.user.uid).set({uid:cred.user.uid,email,nome,status:'pendente',criadoEm:firebase.firestore.FieldValue.serverTimestamp()});await auth.signOut();mensagemAuth('Solicitação enviada. Aguarde a análise do superadministrador.');}
  catch(e){mensagemAuth(mensagemErroFirebase(e));}
 }
-async function carregarIgrejasPublicas(){try{const snap=await db.collection('igrejas').where('status','==','aprovada').get();const sel=document.getElementById('auth-igreja');if(!sel)return;sel.innerHTML=snap.docs.map(d=>`<option value="${d.id}">${String(d.data().nome||d.id).replace(/[<>]/g,'')}</option>`).join('');}catch(e){console.warn('Não foi possível carregar igrejas',e);}}
+function escaparHTML(v){return String(v??'').replace(/[&<>\"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;',"'":'&#39;'}[c]));}
+async function carregarIgrejasPublicas(){try{const snap=await db.collection('igrejas').where('status','==','aprovada').get();const sel=document.getElementById('auth-igreja');if(!sel)return;sel.innerHTML=snap.docs.map(d=>`<option value="${escaparHTML(d.id)}">${escaparHTML(d.data().nome||d.id)}</option>`).join('');}catch(e){console.warn('Não foi possível carregar igrejas',e);}}
 async function carregarPainelSuperAdmin(){
  if(!usuarioEhSuperAdmin())return; const p=document.getElementById('painel-superadmin');if(p)p.style.display='block';
  try{const [ss,ii]=await Promise.all([db.collection('solicitacoesIgreja').where('status','==','pendente').get(),db.collection('igrejas').get()]);
- document.getElementById('superadmin-solicitacoes').innerHTML=ss.empty?'<p>Nenhuma solicitação pendente.</p>':ss.docs.map(d=>{const x=d.data();return `<div class="user-admin-row"><strong>${x.nome}</strong><span>${x.email}</span><button class="btn btn-primary btn-sm" onclick="aprovarSolicitacao('${d.id}')">Aprovar</button><button class="btn btn-outline btn-sm" onclick="rejeitarSolicitacao('${d.id}')">Rejeitar</button></div>`}).join('');
- document.getElementById('superadmin-igrejas').innerHTML=ii.docs.map(d=>`<div class="user-admin-row"><strong>${d.data().nome||d.id}</strong><span>${d.data().status||''}</span><code>${d.id}</code></div>`).join('')||'Nenhuma igreja.';
+ document.getElementById('superadmin-solicitacoes').innerHTML=ss.empty?'<p>Nenhuma solicitação pendente.</p>':ss.docs.map(d=>{const x=d.data(),id=escaparHTML(d.id);return `<div class="user-admin-row"><strong>${escaparHTML(x.nome)}</strong><span>${escaparHTML(x.email)}</span><button class="btn btn-primary btn-sm" onclick="aprovarSolicitacao('${id}')">Aprovar</button><button class="btn btn-outline btn-sm" onclick="rejeitarSolicitacao('${id}')">Rejeitar</button></div>`}).join('');
+ document.getElementById('superadmin-igrejas').innerHTML=ii.docs.map(d=>`<div class="user-admin-row"><strong>${escaparHTML(d.data().nome||d.id)}</strong><span>${escaparHTML(d.data().status||'')}</span><code>${escaparHTML(d.id)}</code></div>`).join('')||'Nenhuma igreja.';
  }catch(e){document.getElementById('superadmin-solicitacoes').textContent='Erro: '+mensagemErroFirebase(e);}}
-async function aprovarSolicitacao(uid){if(!usuarioEhSuperAdmin())return;try{const ref=db.collection('solicitacoesIgreja').doc(uid);await db.runTransaction(async tx=>{const req=await tx.get(ref);if(!req.exists||req.data().status!=='pendente')throw new Error('Solicitação indisponível.');const x=req.data();const igrejaId='igreja-'+uid.toLowerCase().replace(/[^a-z0-9]/g,'').slice(0,18);const ir=db.collection('igrejas').doc(igrejaId);const ur=db.collection('usuarios').doc(uid);tx.set(ir,{nome:x.nome,status:'aprovada',adminUid:uid,criadoEm:firebase.firestore.FieldValue.serverTimestamp()});tx.set(ur,{email:x.email,igrejaId,role:'admin',active:true,membroId:null,criadoEm:firebase.firestore.FieldValue.serverTimestamp()});tx.update(ref,{status:'aprovada',igrejaId,aprovadaEm:firebase.firestore.FieldValue.serverTimestamp()});});alert('Igreja aprovada e solicitante definido como administrador local.');carregarPainelSuperAdmin();}catch(e){alert(mensagemErroFirebase(e));}}
+async function aprovarSolicitacao(uid){if(!usuarioEhSuperAdmin())return;try{const ref=db.collection('solicitacoesIgreja').doc(uid);await db.runTransaction(async tx=>{const req=await tx.get(ref);if(!req.exists||req.data().status!=='pendente')throw new Error('Solicitação indisponível.');const x=req.data();const igrejaId='igreja-'+uid;const ir=db.collection('igrejas').doc(igrejaId);const ur=db.collection('usuarios').doc(uid);const igrejaExistente=await tx.get(ir);const usuarioExistente=await tx.get(ur);if(igrejaExistente.exists)throw new Error('Já existe uma igreja com este identificador. A solicitação não foi alterada.');if(usuarioExistente.exists)throw new Error('Já existe um perfil para este solicitante. A solicitação não foi alterada.');tx.set(ir,{nome:x.nome,status:'aprovada',adminUid:uid,criadoEm:firebase.firestore.FieldValue.serverTimestamp()});tx.set(ur,{email:x.email,igrejaId,role:'admin',active:true,membroId:null,criadoEm:firebase.firestore.FieldValue.serverTimestamp()});tx.update(ref,{status:'aprovada',igrejaId,aprovadaEm:firebase.firestore.FieldValue.serverTimestamp()});});alert('Igreja aprovada e solicitante definido como administrador local.');carregarPainelSuperAdmin();}catch(e){alert(mensagemErroFirebase(e));}}
 async function rejeitarSolicitacao(uid){if(!usuarioEhSuperAdmin())return;if(!confirm('Rejeitar esta solicitação?'))return;try{await db.collection('solicitacoesIgreja').doc(uid).update({status:'rejeitada',rejeitadaEm:firebase.firestore.FieldValue.serverTimestamp()});carregarPainelSuperAdmin();}catch(e){alert(mensagemErroFirebase(e));}}
 
 async function sair() { if(auth) await auth.signOut(); }
@@ -1625,6 +1634,50 @@ if(firebaseConfigurado()) {
 } else {
   mensagemAuth("Integração preparada. Falta inserir a configuração do seu projeto Firebase neste arquivo.");
 }
+</script>
+
+
+<!-- Firebase AI Logic (SDK modular) e App Check. O restante do app continua usando Firebase compat. -->
+<script type="module">
+  import { initializeApp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-app.js";
+  import { initializeAppCheck, ReCaptchaEnterpriseProvider } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-app-check.js";
+  import { getAI, GoogleAIBackend, getGenerativeModel } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-ai.js";
+
+  try {
+    const config = window.SALVATION_FIREBASE_CONFIG;
+    if (!config || config.projectId !== "louvor-salvation") {
+      throw new Error("Configuração Firebase não encontrada.");
+    }
+
+    // Instância separada para a camada de IA; mantém Auth/Firestore existentes intactos.
+    const aiApp = initializeApp(config, "salvation-ai");
+    initializeAppCheck(aiApp, {
+      provider: new ReCaptchaEnterpriseProvider("6LcCpEluAAAAAEqpSXsr32pk2XIBhC2B4qU27QHU"),
+      isTokenAutoRefreshEnabled: true
+    });
+
+    const ai = getAI(aiApp, { backend: new GoogleAIBackend() });
+    const model = getGenerativeModel(ai, {
+      model: "gemini-4-hydrogen",
+      systemInstruction: "Você é o Salvation IA, assistente musical e ministerial de uma equipe de louvor cristã. Responda sempre em português brasileiro, com clareza, respeito e sensibilidade. Ajude a organizar repertórios, sugerir sequências de louvor, relacionar músicas a temas bíblicos, orientar sobre tonalidades e planejamento musical. Priorize as músicas do repertório da igreja fornecido em cada pergunta. Não invente títulos, artistas, tons ou informações bíblicas; quando não tiver certeza, deixe isso claro. Ao sugerir músicas externas, identifique-as como sugestões para conferência pela equipe. Não substitua a orientação pastoral da igreja."
+    });
+
+    let chatSalvationIA = null;
+    window.salvationIAEnviar = async (pergunta, repertorio) => {
+      if (!chatSalvationIA) chatSalvationIA = model.startChat({ history: [] });
+      const contexto = "
+
+REPERTÓRIO ATUAL DA IGREJA (use como prioridade; se estiver vazio, diga que não recebeu músicas cadastradas):
+" + JSON.stringify(repertorio || []);
+      const result = await chatSalvationIA.sendMessage(pergunta + contexto);
+      return result.response.text();
+    };
+    window.salvationIAReady = true;
+    console.info("Salvation IA: Firebase AI Logic inicializado.");
+  } catch (erro) {
+    console.error("Falha ao inicializar Salvation IA:", erro);
+    window.salvationIAInitError = erro?.message || String(erro);
+  }
 </script>
 
 </body>
