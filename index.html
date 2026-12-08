@@ -389,6 +389,13 @@
     .musica-opcao:last-child { margin-bottom:0; }
     .musica-opcao input[type=checkbox] { width:18px; height:18px; cursor:pointer; }
     .musica-opcao small { color:var(--mutado); }
+    .import-preview { display:none; margin-top:14px; border:1px solid var(--borda); border-radius:12px; padding:14px; background:#fff; }
+    .import-preview.visivel { display:block; }
+    .import-table-wrap { max-height:330px; overflow:auto; margin:10px 0; border:1px solid var(--borda); border-radius:8px; }
+    .import-table { width:100%; border-collapse:collapse; font-size:.82rem; }
+    .import-table th,.import-table td { padding:8px; border-bottom:1px solid var(--borda); text-align:left; white-space:nowrap; }
+    .import-table th { position:sticky; top:0; background:#eef3f8; z-index:1; }
+    .import-status { color:var(--mutado); font-size:.88rem; margin:8px 0; }
     .ia-launch { color:#fff !important; background:linear-gradient(135deg,#6541c8,#243e79) !important; }
     .ia-modal { display:none; position:fixed; inset:0; z-index:100; background:rgba(12,20,40,.58); padding:16px; align-items:center; justify-content:center; }
     .ia-modal.aberto { display:flex; }
@@ -533,8 +540,20 @@
     <div class="toolbar">
       <input id="busca-musica" type="search" placeholder="Buscar música por título, artista ou pasta" oninput="renderizarMusicas()">
       <button class="btn btn-outline" onclick="exportarRepertorio()">Exportar repertório</button>
-      <button class="btn btn-outline" onclick="document.getElementById('importar-repertorio').click()">Importar repertório</button>
+      <button class="btn btn-primary" onclick="document.getElementById('importar-planilha-repertorio').click()">Importar planilha Excel / CSV</button>
+      <button class="btn btn-outline" onclick="document.getElementById('importar-repertorio').click()">Importar backup JSON</button>
+      <input id="importar-planilha-repertorio" type="file" accept=".xlsx,.xls,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv" style="display:none" onchange="prepararImportacaoPlanilha(event)">
       <input id="importar-repertorio" type="file" accept="application/json" style="display:none" onchange="importarRepertorio(event)">
+    </div>
+    <div id="importacao-planilha-preview" class="import-preview">
+      <h3>Conferir importação</h3>
+      <p id="importacao-planilha-resumo" class="import-status"></p>
+      <div class="import-table-wrap"><table class="import-table"><thead><tr><th>Título</th><th>Artista</th><th>Tom</th><th>BPM</th><th>Status</th></tr></thead><tbody id="importacao-planilha-linhas"></tbody></table></div>
+      <p class="import-status">Os links do YouTube, áudio e letra/cifra serão associados à música. Registros já existentes (mesmo título e artista) serão ignorados; nenhum cadastro será substituído ou excluído.</p>
+      <div class="toolbar">
+        <button class="btn btn-primary" id="confirmar-importacao-planilha" onclick="confirmarImportacaoPlanilha()">Confirmar importação</button>
+        <button class="btn btn-outline" onclick="cancelarImportacaoPlanilha()">Cancelar</button>
+      </div>
     </div>
     <div id="lista-musicas"></div>
   </section>
@@ -614,6 +633,7 @@ Como posso ajudar?</div>
   </section>
 </div>
 
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <script>
   const NOTAS = ["C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"];
   const MAP_ENHARMONICO = { "Db":"C#", "D#":"Eb", "Gb":"F#", "G#":"Ab", "A#":"Bb" };
@@ -985,6 +1005,75 @@ Deseja continuar?`);
   function editarMusica(id){if(!exigirEdicao())return;const m=estado.musicas.find(x=>x.id===id);if(!m)return;document.getElementById('musica-titulo').value=m.titulo;document.getElementById('musica-artista').value=m.artista;document.getElementById('musica-tom').value=m.tomOriginal;document.getElementById('musica-bpm').value=m.bpm==='-'?'':m.bpm;document.getElementById('musica-categoria').value=m.categoria||'';document.getElementById('musica-audio').value=m.audio||'';document.getElementById('musica-video').value=m.video||'';document.getElementById('musica-letra').value=m.letra||'';document.getElementById('musica-cifra').value=m.cifra;musicaEmEdicaoId=id;document.querySelector('#tab-repertorio .card-header h2').textContent='Editar Música';document.querySelector('#tab-repertorio .btn-primary').textContent='Salvar alterações';window.scrollTo({top:0,behavior:'smooth'});}
   function excluirMusica(id){if(!exigirEdicao())return;const m=estado.musicas.find(x=>x.id===id);if(!confirm(`Excluir a música ${m?.titulo||''}? Ela também será retirada das escalas.`))return;estado.musicas=estado.musicas.filter(x=>x.id!==id);estado.escalas.forEach(e=>e.musicas=(e.musicas||[]).filter(x=>x.musicaId!==id));salvar();}
   function exportarRepertorio(){const blob=new Blob([JSON.stringify(estado.musicas,null,2)],{type:'application/json'}),a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='repertorio-louvor-salvation.json';a.click();URL.revokeObjectURL(a.href);}
+  let planilhaImportacaoPendente = [];
+  function normalizarCabecalhoPlanilha(v) {
+    return String(v||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z0-9]/g,"");
+  }
+  function prepararImportacaoPlanilha(ev) {
+    if (!exigirEdicao()) { ev.target.value=""; return; }
+    const arquivo=ev.target.files && ev.target.files[0];
+    if(!arquivo) return;
+    if(typeof XLSX === "undefined") { alert("Não foi possível carregar o leitor de Excel. Verifique sua conexão e tente novamente."); ev.target.value=""; return; }
+    const leitor=new FileReader();
+    leitor.onload=function(e) {
+      try {
+        const dados=new Uint8Array(e.target.result);
+        const livro=XLSX.read(dados,{type:"array"});
+        const aba=livro.Sheets[livro.SheetNames[0]];
+        const matriz=XLSX.utils.sheet_to_json(aba,{header:1,defval:"",raw:false});
+        const indiceCabecalho=matriz.findIndex(l=>l.some(c=>normalizarCabecalhoPlanilha(c)==="titulo"));
+        if(indiceCabecalho<0) throw new Error("Não encontrei a coluna 'Título' na primeira aba.");
+        const cabecalhos=matriz[indiceCabecalho].map(x=>String(x||"").trim());
+        const linhas=matriz.slice(indiceCabecalho+1).filter(l=>l.some(c=>String(c||"").trim())).map(l=>Object.fromEntries(cabecalhos.map((h,i)=>[h,l[i]??""])));
+        if(!linhas.length) throw new Error("A planilha não contém músicas abaixo do cabeçalho.");
+        const mapa={};
+        Object.keys(linhas[0]).forEach(k=>mapa[normalizarCabecalhoPlanilha(k)]=k);
+        const escolher=(obj,nomes)=>{for(const n of nomes){const k=mapa[normalizarCabecalhoPlanilha(n)];if(k!==undefined && obj[k]!=="")return String(obj[k]).trim();}return "";};
+        const existentes=new Set((estado.musicas||[]).map(m=>(String(m.titulo||"").trim()+"|"+String(m.artista||"").trim()).toLocaleLowerCase("pt-BR")));
+        const vistos=new Set();
+        planilhaImportacaoPendente=[];
+        linhas.forEach((r,i)=>{
+          const titulo=escolher(r,["Título","Titulo","Nome"]);
+          if(!titulo) return;
+          const artista=escolher(r,["Artista","Intérprete","Interprete"])||"Ministério";
+          const tom=escolher(r,["Tom","Tonalidade"]);
+          const bpmTexto=escolher(r,["BPM","Andamento"]);
+          const bpmNum=Number(String(bpmTexto).replace(",","."));
+          const bpm=bpmTexto && Number.isFinite(bpmNum) && bpmNum>0 ? bpmNum : "-";
+          const video=escolher(r,["Link do YouTube","YouTube","Link YouTube","Vídeo","Video"]);
+          const audio=escolher(r,["Link do áudio","Link do audio","Áudio","Audio","Link áudio"]);
+          const letra=escolher(r,["Link da letra/cifra","Link da letra","Link da cifra","Letra/cifra","Cifra","Letra"]);
+          const chave=(titulo.trim()+"|"+artista.trim()).toLocaleLowerCase("pt-BR");
+          const duplicada=existentes.has(chave)||vistos.has(chave);
+          vistos.add(chave);
+          planilhaImportacaoPendente.push({titulo,artista,tomOriginal:tom||"C",bpm,cifra:"Sem cifra cadastrada.",categoria:"Importada",audio,video,letra,transposicao:0,_duplicada:duplicada,_linha:i+2});
+        });
+        if(!planilhaImportacaoPendente.length) throw new Error("Nenhuma música com título foi encontrada. Confira os cabeçalhos da planilha.");
+        const novas=planilhaImportacaoPendente.filter(m=>!m._duplicada).length;
+        const duplicadas=planilhaImportacaoPendente.length-novas;
+        document.getElementById("importacao-planilha-resumo").textContent=`${planilhaImportacaoPendente.length} música(s) identificada(s): ${novas} nova(s) e ${duplicadas} duplicada(s), que serão ignorada(s).`;
+        document.getElementById("importacao-planilha-linhas").innerHTML=planilhaImportacaoPendente.map(m=>`<tr><td>${escaparHTMLImportacao(m.titulo)}</td><td>${escaparHTMLImportacao(m.artista)}</td><td>${escaparHTMLImportacao(m.tomOriginal)}</td><td>${m.bpm==="-"?"—":m.bpm}</td><td>${m._duplicada?"Duplicada — ignorar":"Nova"}</td></tr>`).join("");
+        document.getElementById("confirmar-importacao-planilha").disabled=novas===0;
+        document.getElementById("importacao-planilha-preview").classList.add("visivel");
+      } catch(err) { alert("Não foi possível ler a planilha: "+err.message); planilhaImportacaoPendente=[]; }
+    };
+    leitor.onerror=()=>alert("Falha ao abrir o arquivo selecionado.");
+    leitor.readAsArrayBuffer(arquivo);
+  }
+  function escaparHTMLImportacao(v){return String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
+  function cancelarImportacaoPlanilha(){planilhaImportacaoPendente=[];document.getElementById("importacao-planilha-preview").classList.remove("visivel");document.getElementById("importar-planilha-repertorio").value="";}
+  function confirmarImportacaoPlanilha(){
+    if(!exigirEdicao()) return;
+    const novas=planilhaImportacaoPendente.filter(m=>!m._duplicada);
+    if(!novas.length) return alert("Não há músicas novas para importar.");
+    if(!confirm(`Confirmar a inclusão de ${novas.length} música(s) no repertório? As músicas existentes serão preservadas.`)) return;
+    const agora=Date.now();
+    novas.forEach((m,i)=>{const { _duplicada,_linha,...dados}=m;estado.musicas.push({id:agora+i,...dados});});
+    cancelarImportacaoPlanilha();
+    salvar();
+    alert(`${novas.length} música(s) importada(s) com sucesso. Os registros duplicados foram ignorados.`);
+  }
+
   function importarRepertorio(ev){if(!exigirEdicao())return;const f=ev.target.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{try{const arr=JSON.parse(r.result);if(!Array.isArray(arr))throw Error();const existentes=new Set(estado.musicas.map(m=>m.titulo.toLowerCase()));arr.forEach(m=>{if(m.titulo&&!existentes.has(m.titulo.toLowerCase()))estado.musicas.push({...m,id:Date.now()+Math.random(),categoria:m.categoria||'Importada'});});salvar();alert('Repertório importado.');}catch(e){alert('Arquivo inválido.');}};r.readAsText(f);}
 
   // Endpoint de backend: não inserir chave privada de IA neste HTML.
