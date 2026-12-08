@@ -674,10 +674,10 @@ Como posso ajudar?</div>
 
     container.innerHTML = `
       <details class="membros-dropdown">
-        <summary>Selecionar integrantes <span id="novo-selecao-contagem" class="badge badge-azul">${estado.membros.filter(m=>m.disponivel).length} selecionado(s)</span></summary>
+        <summary>Selecionar integrantes <span id="novo-selecao-contagem" class="badge badge-azul">0 selecionado(s)</span></summary>
         <div class="membros-dropdown-list">${estado.membros.map(m => `
           <div class="selecao-membro">
-            <input type="checkbox" id="novo-chk-${m.id}" ${m.disponivel ? "checked" : ""} onchange="atualizarResumoSelecao('novo')">
+            <input type="checkbox" id="novo-chk-${m.id}" onchange="atualizarResumoSelecao('novo')">
             <label for="novo-chk-${m.id}" style="cursor:pointer;">
               <strong>${m.nome}</strong>
               ${!m.disponivel ? '<span class="badge badge-vermelho" style="margin-left:6px;">Indisponível</span>' : ''}
