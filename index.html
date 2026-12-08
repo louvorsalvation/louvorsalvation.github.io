@@ -575,6 +575,10 @@
     <div class="card" id="admin-usuarios" style="display:none;">
       <div class="card-header"><h3>Contas e permissões</h3><span class="badge badge-azul">Administrador</span></div>
       <p class="muted">Ative novos cadastros, defina o nível de acesso e vincule cada conta ao integrante correspondente.</p>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin:12px 0;">
+        <button class="btn btn-primary" type="button" onclick="exportarBackupCompletoFirestore()">⬇ Exportar backup completo</button>
+      </div>
+      <p class="muted" style="margin-bottom:12px;">Antes da ativação do modo multi-igrejas, exporte e guarde este arquivo em local seguro. Ele inclui os dados do aplicativo, contas e confirmações acessíveis ao administrador.</p>
       <div id="lista-usuarios"></div>
     </div>
   </section>
@@ -1406,6 +1410,50 @@ function salvarNaNuvem() {
 }
 // Substitui o salvamento local da versão anterior pelo salvamento compartilhado.
 salvar = salvarNaNuvem;
+
+async function exportarBackupCompletoFirestore() {
+  if (!usuarioEhAdmin() || !db) {
+    alert("Somente o administrador conectado pode exportar o backup.");
+    return;
+  }
+  const botao = document.querySelector('#admin-usuarios button[onclick="exportarBackupCompletoFirestore()"]');
+  if (botao) { botao.disabled = true; botao.textContent = "Preparando backup..."; }
+  try {
+    const nomes = ["membros", "escalas", "musicas", "avisos", "confirmacoes", "usuarios", "configuracao"];
+    const colecoes = {};
+    for (const nome of nomes) {
+      const snap = await db.collection(nome).get();
+      colecoes[nome] = snap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+    }
+    const pacote = {
+      produto: "Louvor Salvation",
+      tipo: "backup-pre-migracao-multi-igrejas",
+      versaoFormato: 1,
+      exportadoEm: new Date().toISOString(),
+      projetoFirebase: firebaseConfig.projectId,
+      usuarioExportador: usuarioAtual?.email || null,
+      observacao: "Cópia de segurança lógica das coleções acessíveis pelo administrador. Não substitui exportação gerenciada do Firestore.",
+      colecoes,
+      estadoLocal: JSON.parse(localStorage.getItem("louvorSalvationData") || "null")
+    };
+    const blob = new Blob([JSON.stringify(pacote, null, 2)], { type: "application/json;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    const data = new Date().toISOString().slice(0, 10);
+    link.href = url;
+    link.download = `LouvorSalvation_Backup_PreMultiIgrejas_${data}.json`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1500);
+    alert("Backup lógico exportado. Guarde o arquivo em pelo menos dois locais seguros e não o compartilhe publicamente.");
+  } catch (e) {
+    console.error("Falha ao exportar backup:", e);
+    alert("Não foi possível concluir o backup: " + mensagemErroFirebase(e) + "\n\nNenhum dado foi alterado.");
+  } finally {
+    if (botao) { botao.disabled = false; botao.textContent = "⬇ Exportar backup completo"; }
+  }
+}
 
 function renderizarUsuariosAdmin() {
   const box=document.getElementById("admin-usuarios");
