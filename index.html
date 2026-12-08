@@ -1123,7 +1123,11 @@ Deseja continuar?`);
     adicionarMensagemIA(pergunta, "user");
     campo.value = "";
     if (typeof window.salvationIAEnviar !== "function") {
-      adicionarMensagemIA("O assistente ainda está inicializando. Aguarde alguns segundos e tente novamente.");
+      const detalhe = window.salvationIAInitError;
+      console.error("Salvation IA ainda não está disponível.", detalhe || "O módulo ainda não terminou de carregar.");
+      adicionarMensagemIA(detalhe
+        ? "Não foi possível inicializar o assistente. Atualize a página e tente novamente. Se persistir, envie ao suporte o erro registrado no console do navegador."
+        : "O assistente ainda está inicializando. Aguarde alguns segundos e tente novamente.");
       return;
     }
     const carregando = adicionarMensagemIA("Consultando o Gemini e analisando o repertório da igreja...", "bot");
@@ -1665,10 +1669,10 @@ if(firebaseConfigurado()) {
     let chatSalvationIA = null;
     window.salvationIAEnviar = async (pergunta, repertorio) => {
       if (!chatSalvationIA) chatSalvationIA = model.startChat({ history: [] });
-      const contexto = "
+      const contexto = `
 
 REPERTÓRIO ATUAL DA IGREJA (use como prioridade; se estiver vazio, diga que não recebeu músicas cadastradas):
-" + JSON.stringify(repertorio || []);
+${JSON.stringify(repertorio || [])}`;
       const result = await chatSalvationIA.sendMessage(pergunta + contexto);
       return result.response.text();
     };
