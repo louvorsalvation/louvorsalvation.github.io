@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Louvor Salvation — Comunidade da Igreja de Deus (Santarém - PA)</title>
+  <title>Louvor Salvation — Gestão Multi-Igrejas (versão de desenvolvimento)</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 200'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0%25' y1='0%25' x2='100%25' y2='100%25'%3E%3Cstop offset='0%25' stop-color='%231034a6'/%3E%3Cstop offset='50%25' stop-color='%23e11d48'/%3E%3Cstop offset='100%25' stop-color='%23facc15'/%3E%3C/linearGradient%3E%3C/defs%3E%3Ccircle cx='100' cy='100' r='92' fill='%23ffffff' stroke='url(%23g)' stroke-width='8'/%3E%3Cpath d='M82 65 L82 125 A12 9 0 1 1 70 116 L70 72 L95 62 L95 70 Z' fill='%231034a6'/%3E%3Cpath d='M98 72 L98 132 A12 9 0 1 1 86 123 L86 79 L111 69 L111 77 Z' fill='%23dc2626'/%3E%3Cpath d='M114 79 L114 139 A12 9 0 1 1 102 130 L102 86 L127 76 L127 84 Z' fill='%23facc15'/%3E%3C/svg%3E" />
   <style>
     :root {
@@ -424,6 +424,10 @@
     <div class="form-grid">
       <input id="auth-email" type="email" autocomplete="username" placeholder="Seu e-mail">
       <input id="auth-password" type="password" autocomplete="current-password" placeholder="Senha (mínimo de 6 caracteres)">
+      <label for="auth-igreja">Igreja</label>
+      <select id="auth-igreja"><option value="comunidade-igreja-de-deus-santarem">Comunidade da Igreja de Deus - Santarém</option></select>
+      <button type="button" class="btn btn-outline" onclick="mostrarPedidoIgreja()">Solicitar cadastro de uma nova igreja</button>
+      <div id="pedido-igreja" style="display:none"><input id="pedido-igreja-nome" placeholder="Nome da igreja"><button type="button" class="btn btn-primary" onclick="solicitarIgreja()">Enviar solicitação</button></div>
     </div>
     <div class="toolbar">
       <button class="btn btn-primary" onclick="entrar()">Entrar</button>
@@ -453,6 +457,11 @@
 </header>
 
 <main>
+  <section id="painel-superadmin" class="card" style="display:none;margin:16px auto;max-width:1200px">
+    <div class="card-header"><h2>Administração geral — Louvor Salvation</h2><button class="btn btn-outline" onclick="carregarPainelSuperAdmin()">Atualizar</button></div>
+    <h3>Solicitações de novas igrejas</h3><div id="superadmin-solicitacoes">Carregando...</div>
+    <h3>Igrejas cadastradas</h3><div id="superadmin-igrejas">Carregando...</div>
+  </section>
   <!-- ABA 1: ESCALAS -->
   <section id="tab-escalas" class="tab-content active">
     <div class="card">
@@ -573,6 +582,7 @@
 
     <div class="card" id="lista-membros"></div>
     <div class="card" id="admin-usuarios" style="display:none;">
+      <p class="badge badge-amarelo" style="display:inline-block;margin-bottom:10px;">Versão de desenvolvimento — não publicar antes da atualização das regras Firestore</p>
       <div class="card-header"><h3>Contas e permissões</h3><span class="badge badge-azul">Administrador</span></div>
       <p class="muted">Ative novos cadastros, defina o nível de acesso e vincule cada conta ao integrante correspondente.</p>
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin:12px 0;">
@@ -825,6 +835,7 @@ Como posso ajudar?</div>
     if (!exigirEdicao()) return;
     if (!confirm("Deseja realmente excluir esta escala?")) return;
     estado.escalas = estado.escalas.filter(e => e.id !== escalaId);
+    exclusoesPendentes.escalas.add(String(escalaId));
     if (escalaEmEdicaoId === escalaId) escalaEmEdicaoId = null;
     salvar();
   }
@@ -842,7 +853,7 @@ Como posso ajudar?</div>
     }
     try {
       await db.collection("confirmacoes").doc(`${escalaId}_${usuarioAtual.uid}`).set({
-        escalaId, membroId, uid: usuarioAtual.uid, status, atualizadoEm: firebase.firestore.FieldValue.serverTimestamp()
+        igrejaId: igrejaIdAtual, escalaId, membroId, uid: usuarioAtual.uid, status, atualizadoEm: firebase.firestore.FieldValue.serverTimestamp()
       }, { merge: true });
     } catch (e) { alert("Não foi possível registrar sua resposta: " + mensagemErroFirebase(e)); }
   }
@@ -926,6 +937,7 @@ Como posso ajudar?</div>
     if (!confirm(`Deseja realmente excluir ${nome} da equipe?`)) return;
 
     estado.membros = estado.membros.filter(m => m.id !== id);
+    exclusoesPendentes.membros.add(String(id));
     estado.escalas = estado.escalas.map(esc => ({
       ...esc,
       integrantes: esc.integrantes.filter(item => item.membroId !== id)
@@ -1007,7 +1019,7 @@ Deseja continuar?`);
     el.innerHTML=lista.map(m=>{const tom=transporNota(m.tomOriginal,m.transposicao||0),cifra=transporCifraTexto(m.cifra,m.transposicao||0);return `<div class="card"><div class="card-header"><div><h3>${m.titulo}</h3><p class="muted">${m.artista} • ${m.categoria||'Geral'} • 🥁 ${m.bpm} BPM</p></div><div class="tom-controls"><button class="btn btn-outline" onclick="alterarTom(${m.id},-1)">−½ Tom</button><span class="badge badge-azul">Tom: ${tom}</span><button class="btn btn-outline" onclick="alterarTom(${m.id},1)">+½ Tom</button></div></div><div class="cifra-box">${cifra}</div><div class="song-links">${m.audio?`<a href="${m.audio}" target="_blank" rel="noopener">▶ Áudio</a>`:''}${m.video?`<a href="${m.video}" target="_blank" rel="noopener">▷ Vídeo</a>`:''}${m.letra?`<a href="${m.letra}" target="_blank" rel="noopener">♫ Letra / cifra</a>`:''}</div><div class="toolbar"><button class="btn btn-outline btn-sm" onclick="editarMusica(${m.id})">Editar</button><button class="btn btn-danger btn-sm" onclick="excluirMusica(${m.id})">Excluir</button></div></div>`}).join('')||'<div class="card muted">Nenhuma música encontrada.</div>';
   }
   function editarMusica(id){if(!exigirEdicao())return;const m=estado.musicas.find(x=>x.id===id);if(!m)return;document.getElementById('musica-titulo').value=m.titulo;document.getElementById('musica-artista').value=m.artista;document.getElementById('musica-tom').value=m.tomOriginal;document.getElementById('musica-bpm').value=m.bpm==='-'?'':m.bpm;document.getElementById('musica-categoria').value=m.categoria||'';document.getElementById('musica-audio').value=m.audio||'';document.getElementById('musica-video').value=m.video||'';document.getElementById('musica-letra').value=m.letra||'';document.getElementById('musica-cifra').value=m.cifra;musicaEmEdicaoId=id;document.querySelector('#tab-repertorio .card-header h2').textContent='Editar Música';document.querySelector('#tab-repertorio .btn-primary').textContent='Salvar alterações';window.scrollTo({top:0,behavior:'smooth'});}
-  function excluirMusica(id){if(!exigirEdicao())return;const m=estado.musicas.find(x=>x.id===id);if(!confirm(`Excluir a música ${m?.titulo||''}? Ela também será retirada das escalas.`))return;estado.musicas=estado.musicas.filter(x=>x.id!==id);estado.escalas.forEach(e=>e.musicas=(e.musicas||[]).filter(x=>x.musicaId!==id));salvar();}
+  function excluirMusica(id){if(!exigirEdicao())return;const m=estado.musicas.find(x=>x.id===id);if(!confirm(`Excluir a música ${m?.titulo||''}? Ela também será retirada das escalas.`))return;estado.musicas=estado.musicas.filter(x=>x.id!==id);exclusoesPendentes.musicas.add(String(id));estado.escalas.forEach(e=>e.musicas=(e.musicas||[]).filter(x=>x.musicaId!==id));salvar();}
   function exportarRepertorio(){const blob=new Blob([JSON.stringify(estado.musicas,null,2)],{type:'application/json'}),a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='repertorio-louvor-salvation.json';a.click();URL.revokeObjectURL(a.href);}
   let planilhaImportacaoPendente = [];
   function normalizarCabecalhoPlanilha(v) {
@@ -1308,10 +1320,16 @@ const firebaseConfig = {
 };
 
 let db = null, auth = null, usuarioAtual = null, perfilAtual = null;
+const IGREJA_INICIAL_ID = "comunidade-igreja-de-deus-santarem";
+let igrejaIdAtual = null, igrejaAtual = null;
+let superAdminAtual = false;
+let colecoesCarregadas = new Set();
 let confirmacoesCache = {};
 let canceladores = [];
 let filaSalvamento = Promise.resolve();
 let usuariosCache = [];
+// Exclusões explícitas feitas pelo usuário nesta sessão; nunca inferir exclusões pela ausência na memória local.
+const exclusoesPendentes = { membros: new Set(), escalas: new Set(), musicas: new Set(), avisos: new Set() };
 
 function aplicarPermissoesUI() {
   if(!perfilAtual) return;
@@ -1341,7 +1359,8 @@ function mensagemErroFirebase(e) {
   return map[e?.code] || e?.message || "Erro inesperado.";
 }
 function mensagemAuth(txt) { const el=document.getElementById("auth-message"); if(el) el.textContent=txt; }
-function usuarioEhAdmin() { return perfilAtual?.role === "admin"; }
+function usuarioEhAdmin() { return !!perfilAtual?.active && perfilAtual?.role === "admin" && !!igrejaIdAtual; }
+function usuarioEhSuperAdmin() { return superAdminAtual; }
 function usuarioEhLider() { return perfilAtual?.role === "lider"; }
 function usuarioPodeEditar() { return !!perfilAtual?.active && (usuarioEhAdmin() || usuarioEhLider()); }
 function exigirEdicao() { if (!usuarioPodeEditar()) { alert("Seu perfil tem acesso somente para consulta e confirmação da própria escala."); return false; } return true; }
@@ -1370,33 +1389,73 @@ async function entrar() {
   catch(e) { mensagemAuth(mensagemErroFirebase(e)); }
 }
 async function cadastrarConta() {
-  if (!auth) return mensagemAuth("Configure primeiro o Firebase no arquivo HTML.");
+  if (!auth) return mensagemAuth("Configure primeiro o Firebase.");
   const email=document.getElementById("auth-email").value.trim();
   const senha=document.getElementById("auth-password").value;
-  if (!email || senha.length<6) return mensagemAuth("Informe e-mail válido e senha com pelo menos 6 caracteres.");
+  const igrejaId=document.getElementById("auth-igreja").value;
+  if (!email || senha.length<6 || !igrejaId) return mensagemAuth("Informe e-mail, senha (mínimo 6 caracteres) e igreja.");
   try {
+    const igreja=await db.collection("igrejas").doc(igrejaId).get();
+    if(!igreja.exists || igreja.data().status!=="aprovada") throw new Error("Selecione uma igreja aprovada.");
     const cred=await auth.createUserWithEmailAndPassword(email,senha);
-    await db.collection("usuarios").doc(cred.user.uid).set({email, role:"integrante", active:false, membroId:null, criadoEm:firebase.firestore.FieldValue.serverTimestamp()});
+    await db.collection("usuarios").doc(cred.user.uid).set({email,igrejaId,role:"integrante",active:false,membroId:null,criadoEm:firebase.firestore.FieldValue.serverTimestamp()});
     await auth.signOut();
-    mensagemAuth("Cadastro criado. Aguarde o administrador ativar sua conta e vinculá-la ao seu nome na equipe.");
+    mensagemAuth("Cadastro criado. Aguarde o administrador da igreja ativar sua conta e vinculá-la à equipe.");
   } catch(e) { mensagemAuth(mensagemErroFirebase(e)); }
 }
+function mostrarPedidoIgreja(){const el=document.getElementById('pedido-igreja');if(el)el.style.display=el.style.display==='none'?'block':'none';}
+async function solicitarIgreja(){
+ if(!auth)return mensagemAuth('Configure o Firebase.');
+ const nome=document.getElementById('pedido-igreja-nome').value.trim();
+ const email=document.getElementById('auth-email').value.trim(); const senha=document.getElementById('auth-password').value;
+ if(nome.length<3||!email||senha.length<6)return mensagemAuth('Informe nome da igreja, e-mail e senha com pelo menos 6 caracteres.');
+ try{const cred=await auth.createUserWithEmailAndPassword(email,senha);await db.collection('solicitacoesIgreja').doc(cred.user.uid).set({uid:cred.user.uid,email,nome,status:'pendente',criadoEm:firebase.firestore.FieldValue.serverTimestamp()});await auth.signOut();mensagemAuth('Solicitação enviada. Aguarde a análise do superadministrador.');}
+ catch(e){mensagemAuth(mensagemErroFirebase(e));}
+}
+async function carregarIgrejasPublicas(){try{const snap=await db.collection('igrejas').where('status','==','aprovada').get();const sel=document.getElementById('auth-igreja');if(!sel)return;sel.innerHTML=snap.docs.map(d=>`<option value="${d.id}">${String(d.data().nome||d.id).replace(/[<>]/g,'')}</option>`).join('');}catch(e){console.warn('Não foi possível carregar igrejas',e);}}
+async function carregarPainelSuperAdmin(){
+ if(!usuarioEhSuperAdmin())return; const p=document.getElementById('painel-superadmin');if(p)p.style.display='block';
+ try{const [ss,ii]=await Promise.all([db.collection('solicitacoesIgreja').where('status','==','pendente').get(),db.collection('igrejas').get()]);
+ document.getElementById('superadmin-solicitacoes').innerHTML=ss.empty?'<p>Nenhuma solicitação pendente.</p>':ss.docs.map(d=>{const x=d.data();return `<div class="user-admin-row"><strong>${x.nome}</strong><span>${x.email}</span><button class="btn btn-primary btn-sm" onclick="aprovarSolicitacao('${d.id}')">Aprovar</button><button class="btn btn-outline btn-sm" onclick="rejeitarSolicitacao('${d.id}')">Rejeitar</button></div>`}).join('');
+ document.getElementById('superadmin-igrejas').innerHTML=ii.docs.map(d=>`<div class="user-admin-row"><strong>${d.data().nome||d.id}</strong><span>${d.data().status||''}</span><code>${d.id}</code></div>`).join('')||'Nenhuma igreja.';
+ }catch(e){document.getElementById('superadmin-solicitacoes').textContent='Erro: '+mensagemErroFirebase(e);}}
+async function aprovarSolicitacao(uid){if(!usuarioEhSuperAdmin())return;try{const ref=db.collection('solicitacoesIgreja').doc(uid);await db.runTransaction(async tx=>{const req=await tx.get(ref);if(!req.exists||req.data().status!=='pendente')throw new Error('Solicitação indisponível.');const x=req.data();const igrejaId='igreja-'+uid.toLowerCase().replace(/[^a-z0-9]/g,'').slice(0,18);const ir=db.collection('igrejas').doc(igrejaId);const ur=db.collection('usuarios').doc(uid);tx.set(ir,{nome:x.nome,status:'aprovada',adminUid:uid,criadoEm:firebase.firestore.FieldValue.serverTimestamp()});tx.set(ur,{email:x.email,igrejaId,role:'admin',active:true,membroId:null,criadoEm:firebase.firestore.FieldValue.serverTimestamp()});tx.update(ref,{status:'aprovada',igrejaId,aprovadaEm:firebase.firestore.FieldValue.serverTimestamp()});});alert('Igreja aprovada e solicitante definido como administrador local.');carregarPainelSuperAdmin();}catch(e){alert(mensagemErroFirebase(e));}}
+async function rejeitarSolicitacao(uid){if(!usuarioEhSuperAdmin())return;if(!confirm('Rejeitar esta solicitação?'))return;try{await db.collection('solicitacoesIgreja').doc(uid).update({status:'rejeitada',rejeitadaEm:firebase.firestore.FieldValue.serverTimestamp()});carregarPainelSuperAdmin();}catch(e){alert(mensagemErroFirebase(e));}}
+
 async function sair() { if(auth) await auth.signOut(); }
 
 function pararListeners() { canceladores.forEach(fn=>fn()); canceladores=[]; }
 function setStatusNuvem(txt) { const el=document.getElementById("cloud-status"); if(el) el.textContent=txt; }
 
 async function sincronizarColecao(nome, itens) {
-  const ref=db.collection(nome);
-  const snapshot=await ref.get();
-  const existentes=new Set(snapshot.docs.map(d=>d.id));
-  const atuais=new Set(itens.map(x=>String(x.id)));
-  let batch=db.batch(), ops=0;
-  for (const item of itens) { batch.set(ref.doc(String(item.id)), item); ops++; if(ops>=450){await batch.commit();batch=db.batch();ops=0;} }
-  for (const id of existentes) if(!atuais.has(id)){batch.delete(ref.doc(id));ops++;if(ops>=450){await batch.commit();batch=db.batch();ops=0;}}
-  if(ops) await batch.commit();
+  if (!igrejaIdAtual || !usuarioPodeEditar()) throw new Error("Igreja ou permissão não definida.");
+  const ref = db.collection(nome);
+  let batch = db.batch(), ops = 0;
+  // Gravação com merge: não substitui campos desconhecidos nem documentos de outra igreja.
+  for (const item of itens) {
+    if (item.id === undefined || item.id === null) throw new Error(`Documento sem identificador na coleção ${nome}.`);
+    const payload = { ...item, igrejaId: igrejaIdAtual };
+    batch.set(ref.doc(String(item.id)), payload, { merge: true });
+    ops++;
+    if (ops >= 400) { await batch.commit(); batch = db.batch(); ops = 0; }
+  }
+  // Exclusão apenas quando disparada por uma ação explícita da interface.
+  const pendentes = exclusoesPendentes[nome] || new Set();
+  const processados = [];
+  for (const id of [...pendentes]) {
+    const docRef = ref.doc(String(id));
+    const atual = await docRef.get();
+    if (atual.exists && atual.data().igrejaId === igrejaIdAtual) {
+      batch.delete(docRef); ops++;
+      if (ops >= 400) { await batch.commit(); batch = db.batch(); ops = 0; }
+    }
+    processados.push(id);
+  }
+  if (ops) await batch.commit();
+  processados.forEach(id => pendentes.delete(id));
 }
 async function sincronizarTudo() {
+  if (!igrejaIdAtual) throw new Error("Nenhuma igreja vinculada à sessão.");
   await sincronizarColecao("membros",estado.membros||[]);
   await sincronizarColecao("escalas",estado.escalas||[]);
   await sincronizarColecao("musicas",estado.musicas||[]);
@@ -1405,34 +1464,37 @@ async function sincronizarTudo() {
 function salvarNaNuvem() {
   localStorage.setItem("louvorSalvationData",JSON.stringify(estado));
   renderizarTudo();
-  if(!db || !usuarioPodeEditar()) return;
-  filaSalvamento=filaSalvamento.then(()=>sincronizarTudo()).then(()=>setStatusNuvem("☁ Sincronizado")).catch(e=>{setStatusNuvem("Falha na sincronização");console.error(e);alert("Erro ao salvar na nuvem: "+mensagemErroFirebase(e));});
+  if(!db || !usuarioPodeEditar() || !igrejaIdAtual) return;
+  if (["membros","escalas","musicas","avisos"].some(n=>!colecoesCarregadas.has(n))) { setStatusNuvem("☁ Aguarde o carregamento completo antes de editar"); return; }
+  filaSalvamento=filaSalvamento.then(()=>sincronizarTudo()).then(()=>setStatusNuvem("☁ Sincronizado — "+(igrejaAtual?.nome||igrejaIdAtual))).catch(e=>{setStatusNuvem("Falha na sincronização");console.error(e);alert("Erro ao salvar na nuvem: "+mensagemErroFirebase(e));});
 }
 // Substitui o salvamento local da versão anterior pelo salvamento compartilhado.
 salvar = salvarNaNuvem;
 
 async function exportarBackupCompletoFirestore() {
-  if (!usuarioEhAdmin() || !db) {
+  if ((!usuarioEhAdmin() && !usuarioEhSuperAdmin()) || !db) {
     alert("Somente o administrador conectado pode exportar o backup.");
     return;
   }
   const botao = document.querySelector('#admin-usuarios button[onclick="exportarBackupCompletoFirestore()"]');
   if (botao) { botao.disabled = true; botao.textContent = "Preparando backup..."; }
   try {
-    const nomes = ["membros", "escalas", "musicas", "avisos", "confirmacoes", "usuarios", "configuracao"];
+    const nomes = ["igrejas", "membros", "escalas", "musicas", "avisos", "confirmacoes", "usuarios", "configuracao"];
     const colecoes = {};
     for (const nome of nomes) {
-      const snap = await db.collection(nome).get();
+      let consulta = db.collection(nome);
+      if (nome !== "igrejas") consulta = consulta.where("igrejaId", "==", igrejaIdAtual);
+      const snap = await consulta.get();
       colecoes[nome] = snap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
     }
     const pacote = {
       produto: "Louvor Salvation",
-      tipo: "backup-pre-migracao-multi-igrejas",
+      tipo: "backup-logico-igreja-atual",
       versaoFormato: 1,
       exportadoEm: new Date().toISOString(),
       projetoFirebase: firebaseConfig.projectId,
       usuarioExportador: usuarioAtual?.email || null,
-      observacao: "Cópia de segurança lógica das coleções acessíveis pelo administrador. Não substitui exportação gerenciada do Firestore.",
+      observacao: "Cópia lógica limitada à igreja da sessão atual e às permissões do usuário. Não é backup global nem substitui exportação gerenciada do Firestore.",
       colecoes,
       estadoLocal: JSON.parse(localStorage.getItem("louvorSalvationData") || "null")
     };
@@ -1441,7 +1503,7 @@ async function exportarBackupCompletoFirestore() {
     const link = document.createElement("a");
     const data = new Date().toISOString().slice(0, 10);
     link.href = url;
-    link.download = `LouvorSalvation_Backup_PreMultiIgrejas_${data}.json`;
+    link.download = `LouvorSalvation_Backup_Igreja_${igrejaIdAtual}_${data}.json`;
     document.body.appendChild(link);
     link.click();
     link.remove();
@@ -1474,6 +1536,8 @@ async function salvarPermissaoUsuario(uid) {
   const active=document.getElementById(`ativo-${uid}`).checked;
   const membroId=membroVal?Number(membroVal):null;
   try {
+    const alvo = usuariosCache.find(u => u.uid === uid);
+    if (!alvo || alvo.igrejaId !== igrejaIdAtual) throw new Error("Usuário não pertence à igreja atual.");
     await db.collection("usuarios").doc(uid).update({role,active,membroId});
     alert("Permissões atualizadas.");
   } catch(e) { alert(mensagemErroFirebase(e)); }
@@ -1481,60 +1545,70 @@ async function salvarPermissaoUsuario(uid) {
 
 function iniciarListeners() {
   pararListeners();
+  colecoesCarregadas=new Set();
   const colecoes=["membros","escalas","musicas","avisos"];
   colecoes.forEach(nome=>{
-    const unsub=db.collection(nome).onSnapshot(snap=>{
-      estado[nome]=snap.docs.map(d=>d.data());
+    const unsub=db.collection(nome).where("igrejaId","==",igrejaIdAtual).onSnapshot(snap=>{
+      estado[nome]=snap.docs.map(d=>({...d.data(), id:d.data().id ?? d.id}));
+      colecoesCarregadas.add(nome);
       if(nome==="escalas") estado.escalas=estado.escalas.map(e=>({...e,musicas:e.musicas||[],integrantes:e.integrantes||[],roteiro:e.roteiro||""}));
       if(nome==="musicas") estado.musicas=estado.musicas.map(m=>({...m,categoria:m.categoria||"Geral",audio:m.audio||"",video:m.video||"",letra:m.letra||""}));
       localStorage.setItem("louvorSalvationData",JSON.stringify(estado));
       renderizarTudo(); renderizarUsuariosAdmin();
-      setStatusNuvem("☁ Dados compartilhados em tempo real");
+      setStatusNuvem("☁ Dados da igreja sincronizados");
     },e=>{setStatusNuvem("Erro de leitura");console.error(e);});
     canceladores.push(unsub);
   });
-  let q=db.collection("confirmacoes");
+  let q=db.collection("confirmacoes").where("igrejaId","==",igrejaIdAtual);
   if(!usuarioPodeEditar()) q=q.where("uid","==",usuarioAtual.uid);
   canceladores.push(q.onSnapshot(snap=>{
     confirmacoesCache={}; snap.docs.forEach(d=>confirmacoesCache[d.id]=d.data()); renderizarTudo();
   },e=>console.error(e)));
   if(usuarioEhAdmin()) {
-    canceladores.push(db.collection("usuarios").onSnapshot(snap=>{
+    canceladores.push(db.collection("usuarios").where("igrejaId","==",igrejaIdAtual).onSnapshot(snap=>{
       usuariosCache=snap.docs.map(d=>({uid:d.id,...d.data()})); renderizarUsuariosAdmin();
     },e=>console.error(e)));
   } else { usuariosCache=[]; renderizarUsuariosAdmin(); }
 }
 
 async function prepararConta(user) {
-  usuarioAtual=user;
+  usuarioAtual=user; perfilAtual=null; igrejaIdAtual=null; igrejaAtual=null; superAdminAtual=false;
+  const token = await user.getIdTokenResult(true);
+  superAdminAtual = token.claims.superAdmin === true;
   const doc=await db.collection("usuarios").doc(user.uid).get();
-  if(!doc.exists) {
+  if(!doc.exists && !superAdminAtual) {
     document.body.classList.remove("authenticated");
-    mensagemAuth("Conta sem perfil de equipe. Peça ao administrador para verificar seu cadastro.");
+    mensagemAuth("Conta sem perfil cadastrado. Se você solicitou acesso, aguarde a análise do administrador.");
     return;
   }
-  perfilAtual=doc.data();
-  if(!perfilAtual.active) {
+  perfilAtual=doc.exists?doc.data():null;
+  if(perfilAtual && !perfilAtual.active && !superAdminAtual) {
     document.body.classList.remove("authenticated");
     mensagemAuth("Sua conta foi criada, mas ainda aguarda ativação do administrador.");
     return;
   }
-  // Migração única: o primeiro administrador importa os dados locais para a nuvem.
-  const configRef=db.collection("configuracao").doc("aplicativo");
-  const configSnap=await configRef.get();
-  if(!configSnap.exists && usuarioEhAdmin()) {
-    const local=JSON.parse(localStorage.getItem("louvorSalvationData")||"null");
-    if(local) { estado={...estado,...local}; await sincronizarTudo(); }
-    await configRef.set({inicializado:true,criadoEm:firebase.firestore.FieldValue.serverTimestamp()});
-  }
-  if(!configSnap.exists && !usuarioEhAdmin()) {
+  if (perfilAtual && !perfilAtual.igrejaId && !superAdminAtual) {
     document.body.classList.remove("authenticated");
-    mensagemAuth("O aplicativo ainda está sendo configurado pelo administrador. Tente novamente mais tarde.");
+    mensagemAuth("Sua conta ainda não está vinculada a uma igreja. Procure o administrador.");
     return;
   }
+  igrejaIdAtual = perfilAtual?.igrejaId || null;
+  if (igrejaIdAtual) {
+    const igrejaSnap=await db.collection("igrejas").doc(igrejaIdAtual).get();
+    if(!igrejaSnap.exists || igrejaSnap.data().status !== "aprovada") {
+      document.body.classList.remove("authenticated");
+      mensagemAuth("A igreja vinculada à sua conta não está aprovada ou está indisponível.");
+      return;
+    }
+    igrejaAtual=igrejaSnap.data();
+  }
+  // Não importar automaticamente dados locais: isso poderia sobrescrever dados existentes.
   document.body.classList.add("authenticated");
-  setStatusNuvem("☁ Conectado como "+(perfilAtual.role||"integrante"));
-  iniciarListeners();
+  setStatusNuvem(superAdminAtual ? "☁ Superadministrador geral" : "☁ Igreja: "+(igrejaAtual?.nome || igrejaIdAtual));
+  if (igrejaIdAtual) iniciarListeners();
+  else { pararListeners(); usuariosCache=[]; renderizarUsuariosAdmin(); }
+  const painel=document.getElementById('painel-superadmin'); if(painel) painel.style.display=superAdminAtual?'block':'none';
+  if(superAdminAtual) carregarPainelSuperAdmin();
   renderizarTudo();
 }
 
@@ -1542,8 +1616,9 @@ if(firebaseConfigurado()) {
   try {
     firebase.initializeApp(firebaseConfig);
     auth=firebase.auth(); db=firebase.firestore();
+    carregarIgrejasPublicas();
     auth.onAuthStateChanged(user=>{
-      if(!user){usuarioAtual=null;perfilAtual=null;pararListeners();document.body.classList.remove("authenticated");mensagemAuth("Entre com seu e-mail e senha para continuar.");return;}
+      if(!user){usuarioAtual=null;perfilAtual=null;igrejaIdAtual=null;igrejaAtual=null;superAdminAtual=false;const painel=document.getElementById('painel-superadmin');if(painel)painel.style.display='none';usuariosCache=[];confirmacoesCache={};colecoesCarregadas=new Set();Object.values(exclusoesPendentes).forEach(set=>set.clear());pararListeners();document.body.classList.remove("authenticated");mensagemAuth("Entre com seu e-mail e senha para continuar.");return;}
       prepararConta(user).catch(e=>{console.error(e);document.body.classList.remove("authenticated");mensagemAuth("Não foi possível carregar seu perfil: "+mensagemErroFirebase(e));});
     });
   } catch(e) { mensagemAuth("Erro ao iniciar Firebase: "+e.message); }
