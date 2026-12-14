@@ -1297,14 +1297,20 @@ Deseja continuar?`);
       const resposta = await window.salvationIAEnviar(pergunta, repertorio);
       carregando.textContent = resposta || "Não foi possível obter uma resposta.";
     } catch (erro) {
-      console.error("ADORA IA:", erro);
+      console.error("ADORA IA - erro detalhado:", {
+        code: erro?.code || "sem código",
+        message: erro?.message || String(erro),
+        name: erro?.name || "Error",
+        details: erro?.customData || null
+      });
       const codigo = String(erro?.code || "");
-      if (codigo.includes("app-check") || codigo.includes("appCheck")) {
+      if (codigo.includes("app-check") || codigo.includes("appCheck") || /app check|appcheck|replay|token/i.test(String(erro?.message || ""))) {
         carregando.textContent = "A proteção App Check ainda está sendo validada. Aguarde um instante e tente novamente.";
       } else if (codigo.includes("quota") || codigo.includes("resource-exhausted")) {
         carregando.textContent = "O limite gratuito de consultas do Gemini foi atingido temporariamente. Tente novamente mais tarde.";
       } else {
-        carregando.textContent = "Não consegui acessar o Gemini agora. Verifique a conexão e tente novamente.";
+        const detalhe = erro?.code ? ` (${erro.code})` : "";
+        carregando.textContent = "Não consegui acessar o Gemini agora" + detalhe + ". Abra o Console do navegador (F12) para ver a descrição técnica do erro e envie-a para análise.";
       }
     }
   }
@@ -1910,7 +1916,12 @@ if(firebaseConfigurado()) {
       isTokenAutoRefreshEnabled: true
     });
 
-    const ai = getAI(aiApp, { backend: new GoogleAIBackend() });
+    const ai = getAI(aiApp, {
+      backend: new GoogleAIBackend(),
+      // Gera um token App Check de uso limitado para cada chamada ao Gemini.
+      // Necessário quando a proteção contra repetição (replay protection) está ativa.
+      useLimitedUseAppCheckTokens: true
+    });
     const model = getGenerativeModel(ai, {
       model: "gemini-4-hydrogen",
       systemInstruction: "Você é o ADORA IA, assistente musical e ministerial de uma equipe de louvor cristã. Responda sempre em português brasileiro, com clareza, respeito e sensibilidade. Ajude a organizar repertórios, sugerir sequências de louvor, relacionar músicas a temas bíblicos, orientar sobre tonalidades e planejamento musical. Priorize as músicas do repertório da igreja fornecido em cada pergunta. Não invente títulos, artistas, tons ou informações bíblicas; quando não tiver certeza, deixe isso claro. Ao sugerir músicas externas, identifique-as como sugestões para conferência pela equipe. Não substitua a orientação pastoral da igreja."
