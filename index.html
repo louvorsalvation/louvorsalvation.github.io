@@ -474,7 +474,14 @@
     @media(max-width:760px){ .home-grid{grid-template-columns:repeat(2,minmax(0,1fr));} .home-stats{grid-template-columns:repeat(2,minmax(0,1fr));} }
     @media(max-width:560px){ .home-hero{grid-template-columns:1fr; padding:22px;} .home-emblem{width:120px;grid-row:1;} .home-grid{gap:9px;} .home-link{padding:14px;min-height:132px;} .brand-logos.church-logo-wrap{width:58px;min-height:58px;padding:2px;} .brand-row{align-items:center;} }
 
-  </style>
+  
+    /* ADORA VS Studio - modo Produção */
+    #adora-prod-tracks .vs-track { grid-template-columns:minmax(130px,1.4fr) minmax(90px,1fr) minmax(90px,1fr); }
+    .adora-prod-wave { width:100%;height:42px;background:#e2e8f0;border-radius:7px;display:block; }
+    .adora-prod-track-actions { display:flex;gap:6px;flex-wrap:wrap;align-items:center; }
+    @media(max-width:620px){#adora-prod-tracks .vs-track{grid-template-columns:1fr 1fr}#adora-prod-tracks .vs-track-name{grid-column:1/-1}}
+
+</style>
 </head>
 <body>
 
@@ -692,6 +699,14 @@
       <p>Crie músicas com pistas independentes, organize partes e execute o playback sincronizado com a equipe ao vivo.</p>
       <p class="vs-notice">Os projetos e as pistas de áudio são armazenados na nuvem da igreja. O navegador mantém também uma cópia local para agilizar a reprodução. É necessário configurar o Firebase Storage e suas regras antes do primeiro envio.</p>
     </div>
+    <div class="card" id="vs-mode-switch">
+      <div class="vs-actions" style="margin-top:0">
+        <button class="btn btn-primary" id="vs-mode-playback-btn" onclick="adoraVSMode('playback')">▶ Playback</button>
+        <button class="btn btn-outline" id="vs-mode-production-btn" onclick="adoraVSMode('production')">🎙️ Produção</button>
+      </div>
+      <p class="vs-hint" style="margin-bottom:0">Playback mantém o player atual. Produção é um espaço separado para gravação, organização e mixagem de até 16 pistas.</p>
+    </div>
+    <div id="vs-playback-mode">
     <div class="card" id="vs-editor-card">
       <div class="card-header"><h3 id="vs-form-title">Criar projeto VS</h3><button class="btn btn-outline btn-sm" onclick="limparFormularioVS()">Limpar</button></div>
       <div class="form-grid">
@@ -724,6 +739,34 @@
       <div class="vs-mixer-head"><strong>Mixer de pistas</strong><div class="vs-track-controls"><button class="btn btn-outline btn-sm" onclick="vsStereoSplit()">⇆ Split estéreo Click L / Tracks R</button><label>Master <input id="vs-master" type="range" min="0" max="100" value="100" oninput="vsSetMaster(this.value)"></label></div></div>
       <div id="vs-player-tracks" class="vs-track-list"><p class="muted">Abra um projeto da biblioteca para carregar as pistas.</p></div>
       <div class="vs-output-note">Saída de áudio: o navegador entrega o mix estéreo ao dispositivo selecionado. Para separar clique e instrumentos em canais físicos independentes, é necessária uma interface e um player nativo com suporte multicanal. O modo panorama L/R permite um split estéreo básico.</div>
+    </div>
+    </div><!-- /vs-playback-mode -->
+    <div id="vs-production-mode" style="display:none">
+      <div class="card">
+        <div class="card-header"><div><span class="badge badge-azul">ESTÚDIO DE PRODUÇÃO</span><h3 style="margin-top:6px">Gravação e mixagem</h3></div><span class="badge badge-verde">Até 16 pistas</span></div>
+        <p class="vs-hint">Importe arquivos de áudio ou grave uma entrada por vez. As pistas são mantidas neste navegador. A gravação simultânea de 16 entradas físicas será habilitada após validar a interface multicanal e a compatibilidade do navegador.</p>
+        <div class="form-grid">
+          <input id="adora-prod-title" placeholder="Nome do projeto" aria-label="Nome do projeto de produção">
+          <select id="adora-prod-input" aria-label="Entrada de áudio"><option value="">Selecione uma entrada de áudio</option></select>
+        </div>
+        <div class="vs-actions">
+          <button class="btn btn-outline" onclick="adoraProdRefreshInputs()">↻ Atualizar entradas</button>
+          <button class="btn btn-outline" onclick="adoraProdStartRecording()" id="adora-prod-record">● Gravar nova pista</button>
+          <button class="btn btn-danger" onclick="adoraProdStopRecording()" id="adora-prod-stop" disabled>■ Parar gravação</button>
+          <label class="btn btn-outline" for="adora-prod-files">＋ Importar áudios</label>
+          <input id="adora-prod-files" type="file" accept="audio/*,.wav,.mp3,.m4a,.ogg,.flac" multiple style="display:none">
+        </div>
+        <div id="adora-prod-status" class="vs-output-note" role="status">Pronto. Permita o acesso ao microfone para gravar ou importe arquivos existentes.</div>
+      </div>
+      <div class="card">
+        <div class="card-header"><h3>Projeto multipista</h3><span id="adora-prod-count" class="badge badge-azul">0 / 16 pistas</span></div>
+        <div id="adora-prod-tracks" class="vs-track-list"><p class="muted">Nenhuma pista adicionada. Importe um áudio ou grave uma pista.</p></div>
+        <div class="vs-actions">
+          <button class="btn btn-primary" onclick="adoraProdSave()">Salvar projeto neste navegador</button>
+          <button class="btn btn-outline" onclick="adoraProdLoad()">Abrir projeto salvo</button>
+          <button class="btn btn-success" onclick="adoraProdExport()">Exportar mix WAV</button>
+        </div>
+      </div>
     </div>
   </section>
 
@@ -1894,6 +1937,37 @@ if(firebaseConfigurado()) {
   window.renderVS=renderVS;
   const oldRender=window.renderizarTudo;if(typeof oldRender==='function')window.renderizarTudo=function(){oldRender();renderVS();};
   renderVS();renderDraft();
+})();
+</script>
+
+<!-- ADORA VS Studio: módulo de produção local, separado do player de culto. -->
+<script>
+(()=>{
+ const MAX_TRACKS=16, DB='ADORAProductionDB', STORE='tracks';
+ let tracks=[], dbp=null, recorder=null, recordingStream=null, recordingParts=[], recordingStarted=0;
+ const $=id=>document.getElementById(id);
+ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+ function db(){if(!dbp)dbp=new Promise((resolve,reject)=>{const q=indexedDB.open(DB,1);q.onupgradeneeded=()=>q.result.createObjectStore(STORE);q.onsuccess=()=>resolve(q.result);q.onerror=()=>reject(q.error)});return dbp;}
+ async function put(id,blob){const d=await db();return new Promise((res,rej)=>{const tx=d.transaction(STORE,'readwrite');tx.objectStore(STORE).put(blob,id);tx.oncomplete=()=>res();tx.onerror=()=>rej(tx.error)});}
+ async function get(id){const d=await db();return new Promise((res,rej)=>{const q=d.transaction(STORE).objectStore(STORE).get(id);q.onsuccess=()=>res(q.result||null);q.onerror=()=>rej(q.error)});}
+ async function del(id){const d=await db();return new Promise(res=>{const tx=d.transaction(STORE,'readwrite');tx.objectStore(STORE).delete(id);tx.oncomplete=()=>res();tx.onerror=()=>res()});}
+ function status(t){if($('adora-prod-status'))$('adora-prod-status').textContent=t;}
+ window.adoraVSMode=mode=>{const prod=mode==='production';$('vs-playback-mode').style.display=prod?'none':'';$('vs-production-mode').style.display=prod?'':'none';$('vs-mode-playback-btn').className='btn '+(!prod?'btn-primary':'btn-outline');$('vs-mode-production-btn').className='btn '+(prod?'btn-primary':'btn-outline');if(prod)adoraProdRefreshInputs().catch(e=>status('Não foi possível listar as entradas: '+e.message));};
+ window.adoraProdRefreshInputs=async()=>{const sel=$('adora-prod-input');if(!sel)return;try{const devices=await navigator.mediaDevices.enumerateDevices();const inputs=devices.filter(d=>d.kind==='audioinput');sel.innerHTML='<option value="">Selecione uma entrada de áudio</option>'+inputs.map((d,i)=>`<option value="${esc(d.deviceId)}">${esc(d.label||'Entrada de áudio '+(i+1))}</option>`).join('');if(!inputs.length)status('Nenhuma entrada encontrada. Conecte a interface e permita o acesso ao microfone.');else status(inputs.length+' entrada(s) de áudio encontrada(s).');}catch(e){status('O navegador ainda não listou entradas. Autorize o microfone e tente novamente.');}};
+ async function addBlob(blob,name,source){if(tracks.length>=MAX_TRACKS){status('Limite de 16 pistas atingido.');return;}const id='prod-'+Date.now()+'-'+Math.random().toString(36).slice(2);await put(id,blob);tracks.push({id,name:name||'Pista '+(tracks.length+1),source:source||'Importado',volume:1,pan:0,mute:false,solo:false});render();}
+ $('adora-prod-files')?.addEventListener('change',async e=>{for(const f of [...e.target.files||[]]){if(tracks.length>=MAX_TRACKS){status('Limite de 16 pistas atingido; os demais arquivos não foram adicionados.');break;}if(!f.type.startsWith('audio/')&&!/\.(wav|mp3|m4a|ogg|flac)$/i.test(f.name))continue;await addBlob(f,f.name,'Arquivo importado');}e.target.value='';});
+ window.adoraProdStartRecording=async()=>{if(recorder&&recorder.state==='recording')return;if(tracks.length>=MAX_TRACKS){status('Limite de 16 pistas atingido.');return;}if(!navigator.mediaDevices?.getUserMedia||!window.MediaRecorder){status('Gravação não suportada neste navegador. Use Chrome ou Edge atualizado em HTTPS.');return;}try{const deviceId=$('adora-prod-input').value;const constraints={audio:deviceId?{deviceId:{exact:deviceId},echoCancellation:false,noiseSuppression:false,autoGainControl:false}:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}};recordingStream=await navigator.mediaDevices.getUserMedia(constraints);recorder=new MediaRecorder(recordingStream);recordingParts=[];recorder.ondataavailable=e=>{if(e.data.size)recordingParts.push(e.data)};recorder.onstop=async()=>{const blob=new Blob(recordingParts,{type:recorder.mimeType||'audio/webm'});if(blob.size)await addBlob(blob,'Gravação '+new Date().toLocaleString('pt-BR'),'Microfone/interface');recordingStream?.getTracks().forEach(t=>t.stop());recordingStream=null;recorder=null;$('adora-prod-record').disabled=false;$('adora-prod-stop').disabled=true;status('Gravação concluída e adicionada ao projeto.');};recorder.start(250);recordingStarted=Date.now();$('adora-prod-record').disabled=true;$('adora-prod-stop').disabled=false;status('Gravando... fale ou toque o instrumento conectado.');}catch(e){status('Não foi possível iniciar a gravação: '+e.message);recordingStream?.getTracks().forEach(t=>t.stop());recordingStream=null;}};
+ window.adoraProdStopRecording=()=>{if(recorder&&recorder.state==='recording')recorder.stop();};
+ function render(){const el=$('adora-prod-tracks');if(!el)return;$('adora-prod-count').textContent=tracks.length+' / '+MAX_TRACKS+' pistas';el.innerHTML=tracks.length?tracks.map((t,i)=>`<div class="vs-track"><div class="vs-track-name"><strong>${i+1}. ${esc(t.name)}</strong><small>${esc(t.source)}</small></div><label>Volume <input type="range" min="0" max="100" value="${Math.round(t.volume*100)}" oninput="adoraProdChange(${i},'volume',this.value)"></label><label>Pan L/R <input type="range" min="-100" max="100" value="${Math.round(t.pan*100)}" oninput="adoraProdChange(${i},'pan',this.value)"></label><div class="adora-prod-track-actions"><button class="btn btn-outline btn-sm" onclick="adoraProdPreview(${i})">▶ Ouvir</button><button class="btn btn-outline btn-sm" onclick="adoraProdRename(${i})">Renomear</button><button class="btn btn-danger btn-sm" onclick="adoraProdRemove(${i})">Remover</button></div></div>`).join(''):'<p class="muted">Nenhuma pista adicionada. Importe um áudio ou grave uma pista.</p>';}
+ window.adoraProdChange=(i,k,v)=>{if(tracks[i])tracks[i][k]=Number(v)/(k==='pan'?100:100);};
+ window.adoraProdRename=i=>{const n=prompt('Nome da pista:',tracks[i]?.name||'');if(n?.trim()){tracks[i].name=n.trim();render();}};
+ window.adoraProdRemove=async i=>{if(!tracks[i])return;await del(tracks[i].id);tracks.splice(i,1);render();};
+ window.adoraProdPreview=async i=>{const b=await get(tracks[i].id);if(!b)return;const url=URL.createObjectURL(b),a=new Audio(url);a.volume=tracks[i].volume;a.onended=()=>URL.revokeObjectURL(url);a.play().catch(e=>status('Não foi possível reproduzir a pista: '+e.message));};
+ window.adoraProdSave=()=>{const meta={title:$('adora-prod-title').value.trim()||'Projeto sem título',tracks,updated:new Date().toISOString()};localStorage.setItem('adora-vs-production-project',JSON.stringify(meta));status('Projeto salvo neste navegador. Os arquivos permanecem no armazenamento local deste dispositivo.');};
+ window.adoraProdLoad=async()=>{try{const meta=JSON.parse(localStorage.getItem('adora-vs-production-project')||'null');if(!meta){status('Nenhum projeto local salvo foi encontrado.');return;}tracks=meta.tracks||[];$('adora-prod-title').value=meta.title||'';render();status('Projeto local carregado.');}catch(e){status('Erro ao abrir projeto: '+e.message);}};
+ function wavBlob(buffer){const ch=buffer.numberOfChannels,len=buffer.length,rate=buffer.sampleRate,bytes=44+len*ch*2,ab=new ArrayBuffer(bytes),v=new DataView(ab);const str=(o,s)=>{for(let i=0;i<s.length;i++)v.setUint8(o+i,s.charCodeAt(i));};str(0,'RIFF');v.setUint32(4,bytes-8,true);str(8,'WAVE');str(12,'fmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,ch,true);v.setUint32(24,rate,true);v.setUint32(28,rate*ch*2,true);v.setUint16(32,ch*2,true);v.setUint16(34,16,true);str(36,'data');v.setUint32(40,bytes-44,true);let o=44;for(let i=0;i<len;i++)for(let c=0;c<ch;c++){let x=Math.max(-1,Math.min(1,buffer.getChannelData(c)[i]));v.setInt16(o,x<0?x*32768:x*32767,true);o+=2;}return new Blob([ab],{type:'audio/wav'});}
+ window.adoraProdExport=async()=>{if(!tracks.length){status('Adicione pelo menos uma pista antes de exportar.');return;}try{status('Preparando mixagem WAV...');const AC=window.OfflineAudioContext||window.webkitOfflineAudioContext;if(!AC)throw new Error('Mixagem offline não suportada neste navegador.');const decoded=[];for(const t of tracks){const blob=await get(t.id);if(!blob)continue;const ctx=new (window.AudioContext||window.webkitAudioContext)();decoded.push({t,b:await ctx.decodeAudioData(await blob.arrayBuffer())});await ctx.close();}if(!decoded.length)throw new Error('Nenhuma pista de áudio válida.');const rate=decoded[0].b.sampleRate,duration=Math.max(...decoded.map(x=>x.b.duration)),ctx=new AC(2,Math.ceil(duration*rate),rate),hasSolo=tracks.some(t=>t.solo);for(const {t,b} of decoded){if(t.mute||(hasSolo&&!t.solo))continue;const src=ctx.createBufferSource(),g=ctx.createGain(),p=ctx.createStereoPanner();src.buffer=b;g.gain.value=t.volume;p.pan.value=t.pan;src.connect(g).connect(p).connect(ctx.destination);src.start(0);}const out=await ctx.startRendering(),blob=wavBlob(out),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=(($('adora-prod-title').value.trim()||'adora-producao').replace(/[^\w-]+/g,'_'))+'.wav';a.click();setTimeout(()=>URL.revokeObjectURL(url),30000);status('Mix WAV exportado com sucesso.');}catch(e){console.error(e);status('Falha ao exportar: '+e.message);}};
+ if(navigator.mediaDevices?.addEventListener)navigator.mediaDevices.addEventListener('devicechange',()=>adoraProdRefreshInputs().catch(()=>{}));
 })();
 </script>
 
