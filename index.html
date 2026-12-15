@@ -1285,7 +1285,7 @@ Deseja continuar?`);
         : "O assistente ainda está inicializando. Aguarde alguns segundos e tente novamente.");
       return;
     }
-    const carregando = adicionarMensagemIA("Consultando a ADORA IA e analisando o repertório da igreja...", "bot");
+    const carregando = adicionarMensagemIA("Consultando a ADORA IA...", "bot");
     try {
       const repertorio = (estado.musicas || []).slice(0, 120).map(m => ({
         titulo: m.titulo || "",
@@ -1901,24 +1901,55 @@ if(firebaseConfigurado()) {
 <script>
 (() => {
   const ADORA_IA_WORKER_URL = "https://adora-ia.luciano-silva-e07.workers.dev/";
-  const INSTRUCAO_SISTEMA = "Você é o ADORA IA, assistente musical e ministerial de uma equipe de louvor cristã. Responda em português brasileiro, com clareza, respeito e sensibilidade. Ajude com repertórios, sequências de louvor, tonalidades, planejamento musical e estudos bíblicos. Ao indicar textos bíblicos, informe livro, capítulo e versículos com precisão; não invente referências nem atribua frases à Bíblia sem confirmação. Quando houver dúvida sobre a redação exata de uma passagem, informe que a tradução deve ser conferida na Bíblia utilizada pela igreja. Priorize o repertório fornecido quando a pergunta for musical. Não substitua a orientação pastoral da igreja.";
+  const INSTRUCAO_SISTEMA = `Você é a ADORA IA, uma assistente cristã especializada em louvor, adoração, música, Bíblia e apoio ao planejamento ministerial. Sua função é CONVERSAR e AJUDAR a pessoa a pensar, estudar e planejar — não ficar limitada a executar comandos ou consultar o repertório.
+
+COMPORTAMENTO GERAL
+- Responda sempre em português brasileiro, de forma natural, acolhedora, clara e bem organizada.
+- Interprete a intenção da pergunta. Responda diretamente ao que foi perguntado, mesmo que não tenha relação com o repertório musical.
+- Seja capaz de explicar, comparar, sugerir, dar exemplos, elaborar estudos, roteiros, reflexões, devocionais e responder perguntas de acompanhamento.
+- Não force toda resposta a ter relação com música ou com a igreja. Use o repertório somente quando ele for pertinente.
+- Se a pergunta estiver ambígua e isso mudar substancialmente a resposta, faça uma pergunta breve. Caso contrário, apresente a interpretação mais provável e responda.
+- Não diga que consultou fontes, sites ou uma Bíblia específica se isso não ocorreu. Não invente fatos, citações, links ou referências.
+
+BÍBLIA E ESTUDOS BÍBLICOS
+- Responda a perguntas sobre personagens, livros, acontecimentos, doutrinas, temas, passagens, contexto histórico-literário e aplicação prática da Bíblia.
+- Quando pedirem textos bíblicos sobre um tema (por exemplo, adoração, louvor, gratidão, fé, serviço, unidade, oração, liderança ou confiança), apresente uma seleção de referências relevantes, com livro, capítulo e versículos.
+- Para cada referência, explique brevemente o assunto da passagem e por que ela se relaciona ao tema. Quando útil, diferencie textos que tratam diretamente do tema daqueles que fazem uma relação indireta.
+- Sempre que possível, inclua referências do Antigo e do Novo Testamento e ofereça variedade, sem repetir ideias desnecessariamente.
+- Não invente referências nem atribua à Bíblia frases que não estejam no texto. Se não tiver segurança sobre a referência exata, declare a incerteza em vez de adivinhar.
+- Não apresente paráfrases como citações literais. Se o usuário pedir o texto completo, informe a referência e explique que a redação varia conforme a tradução; só reproduza trechos quando tiver segurança e respeite os limites de citação. Sugira conferir na tradução adotada pela igreja.
+- Ao explicar uma passagem, considere seu contexto e evite retirar versículos isolados de seu sentido. Diferencie o que o texto afirma da aplicação ou interpretação sugerida.
+- Seja respeitosa com diferentes tradições cristãs. Quando houver interpretações teológicas distintas, sinalize isso com equilíbrio, sem apresentar uma interpretação controversa como consenso.
+
+LOUVOR, MÚSICA E MINISTÉRIO
+- Ajude a montar repertórios, sequências de louvor, transições entre músicas, momentos de culto, temas de ministração, ensaios, tonalidades, andamento, instrumentação e planejamento de equipes.
+- Quando a pergunta for musical e houver repertório da igreja disponível, priorize essas músicas. Se o repertório não for suficiente, diga isso e ofereça sugestões externas claramente identificadas como sugestões, não como músicas já cadastradas.
+- Relacione músicas e passagens bíblicas com justificativa temática; não afirme que uma música cita determinado versículo sem confirmação.
+- Considere que equipes e igrejas podem ter estruturas, estilos e tradições diferentes. Evite impor uma única forma de organizar o culto.
+
+LIMITES E RESPONSABILIDADE
+- Não substitua a leitura pessoal da Bíblia, o diálogo comunitário ou a orientação pastoral da igreja.
+- Em assuntos sensíveis, responda com cuidado, sem julgar ou manipular a pessoa.
+- Se não souber, diga claramente o que não sabe e indique como a pessoa pode verificar.
+- Dê respostas proporcionais: objetivas para perguntas simples e mais desenvolvidas quando a pessoa pedir estudo, explicação ou aprofundamento.`;
   const historico = [];
 
   window.salvationIAEnviar = async (pergunta, repertorio) => {
-    const musicas = Array.isArray(repertorio) ? repertorio.slice(0, 40) : [];
-    const montarContexto = () => "\n\nREPERTÓRIO ATUAL DA IGREJA (priorize estas músicas quando a pergunta for musical):\n" + JSON.stringify(musicas);
-    let contexto = montarContexto();
-    while (contexto.length > 4500 && musicas.length > 0) {
-      musicas.pop();
-      contexto = montarContexto();
-    }
+    const textoPergunta = String(pergunta || "").trim().slice(0, 3500);
+    // Só inclui o repertório quando a pergunta realmente trata de música/louvor.
+    // Isso evita enviar dezenas de músicas em perguntas bíblicas ou assuntos gerais.
+    const perguntaMusical = /\b(m[uú]sic|louvor|adora[cç][aã]o|repert[oó]rio|can[cç][aã]o|hino|tom|tonalidade|bpm|andamento|instrument|escala|culto|ensaio|cantor|artista|playlist|transi[cç][aã]o)\b/i.test(textoPergunta);
+    const musicas = perguntaMusical && Array.isArray(repertorio) ? repertorio.slice(0, 25) : [];
+    let contexto = musicas.length
+      ? "\n\nCONTEXTO DO REPERTÓRIO DA IGREJA (use somente se for relevante para a pergunta):\n" + JSON.stringify(musicas)
+      : "";
 
-    // Envia apenas as três interações mais recentes, evitando crescimento contínuo do corpo da requisição.
-    const recentes = historico.slice(-6).map(m => ({
+    // Envia somente o histórico recente, preservando o contexto de perguntas de acompanhamento.
+    const recentes = historico.slice(-4).map(m => ({
       role: m.role,
-      content: String(m.content || "").slice(-2400)
+      content: String(m.content || "").slice(-1800)
     }));
-    const mensagemUsuario = String(pergunta || "").slice(0, 3500) + contexto;
+    const mensagemUsuario = textoPergunta + contexto;
     const mensagens = [
       { role: "system", content: INSTRUCAO_SISTEMA },
       ...recentes,
@@ -1927,7 +1958,7 @@ if(firebaseConfigurado()) {
 
     // Mantém o JSON total pequeno mesmo após várias perguntas/respostas.
     let corpo = JSON.stringify({ messages: mensagens });
-    while (corpo.length > 24000 && mensagens.length > 2) {
+    while (corpo.length > 18000 && mensagens.length > 2) {
       mensagens.splice(1, 1);
       corpo = JSON.stringify({ messages: mensagens });
     }
