@@ -1901,23 +1901,36 @@ if(firebaseConfigurado()) {
 <script>
 (() => {
   const ADORA_IA_WORKER_URL = "https://adora-ia.luciano-silva-e07.workers.dev/";
-  const INSTRUCAO_SISTEMA = "Você é o ADORA IA, assistente musical e ministerial de uma equipe de louvor cristã. Responda sempre em português brasileiro, com clareza, respeito e sensibilidade. Ajude a organizar repertórios, sugerir sequências de louvor, relacionar músicas a temas bíblicos, orientar sobre tonalidades e planejamento musical. Priorize as músicas do repertório da igreja fornecido em cada pergunta. Não invente títulos, artistas, tons ou informações bíblicas; quando não tiver certeza, deixe isso claro. Ao sugerir músicas externas, identifique-as como sugestões para conferência pela equipe. Não substitua a orientação pastoral da igreja.";
+  const INSTRUCAO_SISTEMA = "Você é o ADORA IA, assistente musical e ministerial de uma equipe de louvor cristã. Responda em português brasileiro, com clareza, respeito e sensibilidade. Ajude com repertórios, sequências de louvor, tonalidades, planejamento musical e estudos bíblicos. Ao indicar textos bíblicos, informe livro, capítulo e versículos com precisão; não invente referências nem atribua frases à Bíblia sem confirmação. Quando houver dúvida sobre a redação exata de uma passagem, informe que a tradução deve ser conferida na Bíblia utilizada pela igreja. Priorize o repertório fornecido quando a pergunta for musical. Não substitua a orientação pastoral da igreja.";
   const historico = [];
 
   window.salvationIAEnviar = async (pergunta, repertorio) => {
-    const musicas = Array.isArray(repertorio) ? repertorio.slice(0, 120) : [];
-    let contexto = "\n\nREPERTÓRIO ATUAL DA IGREJA (priorize estas músicas; se estiver vazio, informe que não recebeu músicas cadastradas):\n" + JSON.stringify(musicas);
-    // O Worker limita cada mensagem a 12 mil caracteres. Mantemos margem para o texto da pergunta.
-    while (contexto.length > 8500 && musicas.length > 10) {
+    const musicas = Array.isArray(repertorio) ? repertorio.slice(0, 40) : [];
+    const montarContexto = () => "\n\nREPERTÓRIO ATUAL DA IGREJA (priorize estas músicas quando a pergunta for musical):\n" + JSON.stringify(musicas);
+    let contexto = montarContexto();
+    while (contexto.length > 4500 && musicas.length > 0) {
       musicas.pop();
-      contexto = "\n\nREPERTÓRIO ATUAL DA IGREJA (priorize estas músicas; se estiver vazio, informe que não recebeu músicas cadastradas):\n" + JSON.stringify(musicas);
+      contexto = montarContexto();
     }
 
+    // Envia apenas as três interações mais recentes, evitando crescimento contínuo do corpo da requisição.
+    const recentes = historico.slice(-6).map(m => ({
+      role: m.role,
+      content: String(m.content || "").slice(-2400)
+    }));
+    const mensagemUsuario = String(pergunta || "").slice(0, 3500) + contexto;
     const mensagens = [
       { role: "system", content: INSTRUCAO_SISTEMA },
-      ...historico.slice(-20),
-      { role: "user", content: String(pergunta || "") + contexto }
+      ...recentes,
+      { role: "user", content: mensagemUsuario }
     ];
+
+    // Mantém o JSON total pequeno mesmo após várias perguntas/respostas.
+    let corpo = JSON.stringify({ messages: mensagens });
+    while (corpo.length > 24000 && mensagens.length > 2) {
+      mensagens.splice(1, 1);
+      corpo = JSON.stringify({ messages: mensagens });
+    }
 
     const controlador = new AbortController();
     const timeout = setTimeout(() => controlador.abort(), 90000);
@@ -1925,13 +1938,16 @@ if(firebaseConfigurado()) {
       const respostaHttp = await fetch(ADORA_IA_WORKER_URL, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ messages: mensagens }),
+        body: corpo,
         signal: controlador.signal
       });
       const dados = await respostaHttp.json().catch(() => ({}));
       if (!respostaHttp.ok) {
-        const detalhe = dados?.error || dados?.message || `Erro HTTP ${respostaHttp.status}`;
-        throw new Error(String(detalhe));
+        const erro = new Error(respostaHttp.status === 413
+          ? "A solicitação ficou grande demais. Reduzi o histórico enviado; atualize a página e tente novamente."
+          : (dados?.error || dados?.message || `Erro HTTP ${respostaHttp.status}`));
+        erro.code = respostaHttp.status;
+        throw erro;
       }
       const texto = dados?.choices?.[0]?.message?.content;
       if (typeof texto !== "string" || !texto.trim()) {
@@ -1939,11 +1955,10 @@ if(firebaseConfigurado()) {
         throw new Error("A IA retornou uma resposta vazia. Tente novamente.");
       }
       historico.push(
-        { role: "user", content: String(pergunta || "") + contexto },
+        { role: "user", content: mensagemUsuario },
         { role: "assistant", content: texto }
       );
-      // Limita o histórico em memória para evitar requisições excessivamente grandes.
-      if (historico.length > 20) historico.splice(0, historico.length - 20);
+      if (historico.length > 12) historico.splice(0, historico.length - 12);
       return texto.trim();
     } catch (erro) {
       if (erro?.name === "AbortError") {
